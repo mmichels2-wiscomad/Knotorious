@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from huggingface_hub import hf_hub_download
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
@@ -13,7 +14,15 @@ from torchvision import transforms
 
 APP_DIR = Path(__file__).resolve().parent
 DEFAULT_MODEL = APP_DIR.parent / "models" / "top_and_side_resnet_full (1).pth"
-MODEL_PATH = Path(os.environ.get("KNOTORIOUS_MODEL_PATH", str(DEFAULT_MODEL)))
+MODEL_PATH = Path(
+    os.environ.get("KNOTORIOUS_MODEL_PATH", str(DEFAULT_MODEL))
+)
+
+HF_REPO_ID = os.environ.get("HF_REPO_ID", "")
+HF_MODEL_FILENAME = os.environ.get(
+    "HF_MODEL_FILENAME",
+    "top_and_side_resnet_full (1).pth"
+)
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", str(12 * 1024 * 1024)))
 
 # Local-development default. For deployment, set CORS_ORIGINS to your frontend origin(s).
@@ -41,26 +50,51 @@ model: Any = None
 model_error: str | None = None
 
 
+
 def load_model() -> None:
     global model, model_error
-    if not MODEL_PATH.is_file():
-        model = None
-        model_error = f"Model file not found: {MODEL_PATH}"
-        return
+
     try:
-        # SECURITY: load only a trusted .pth file. Full-object pickle checkpoints can execute code.
-        loaded = torch.load(str(MODEL_PATH), map_location="cpu", weights_only=False)
+        model_path = MODEL_PATH
+
+        # On Render, download the model from the private Hugging Face repo.
+        hf_token = os.environ.get("HF_TOKEN")
+
+        if HF_REPO_ID and hf_token:
+            model_path = Path(
+                hf_hub_download(
+                    repo_id=HF_REPO_ID,
+                    filename=HF_MODEL_FILENAME,
+                    repo_type="model",
+                    token=hf_token,
+                )
+            )
+
+        if not model_path.is_file():
+            raise FileNotFoundError(f"Model file not found: {model_path}")
+
+        # Only load a model file you trust.
+        loaded = torch.load(
+            str(model_path),
+            map_location="cpu",
+            weights_only=False,
+        )
+
         if not isinstance(loaded, torch.nn.Module):
             raise TypeError(
                 "The .pth file did not contain a complete torch.nn.Module. "
-                "If it is a state_dict, instantiate the exact training architecture first."
+                "If it is a state_dict, the exact training architecture is needed."
             )
+
         loaded.eval()
         model = loaded
         model_error = None
+
     except Exception as exc:
         model = None
+        # Do not include secrets such as the Hugging Face token in error messages.
         model_error = f"{type(exc).__name__}: {exc}"
+
 
 
 @app.on_event("startup")
