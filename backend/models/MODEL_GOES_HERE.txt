@@ -1,0 +1,1 @@
+Copy top_and_side_resnet_full (1).pth into this folder. See the README.
