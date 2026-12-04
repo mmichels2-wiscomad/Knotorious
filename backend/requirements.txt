@@ -4,5 +4,5 @@ uvicorn[standard]==0.34.0
 pillow==11.0.0
 python-multipart==0.0.20
 huggingface_hub==0.27.1
-torch==2.5.1+cpu
-torchvision==0.20.1+cpu
+torch==2.9.0+cpu
+torchvision==0.24.0+cpu
