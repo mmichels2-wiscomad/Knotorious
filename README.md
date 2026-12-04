@@ -1,108 +1,87 @@
-# Knotorious Web — React + FastAPI
+# Knotorious
 
-A responsive camera-capture web prototype for your existing PyTorch ResNet-50 classifier.
+Knotorious is a responsive web interface for the team's experimental suture-knot image classifier. Users can capture a photo with a phone/computer camera or upload an image, review it, and receive the model's **Loose** or **Tight** classification with class probabilities.
 
-## Features
-- Responsive mobile-first interface with separate Capture and Results screens
-- Phone camera capture using `getUserMedia` (HTTPS required on deployed sites; localhost is allowed for local development)
-- Optional image upload fallback
-- FastAPI backend loads the existing full PyTorch model
-- Preserves preprocessing: `Resize(256)`, `CenterCrop(224)`, `ToTensor()`, ImageNet normalization
-- Class mapping: `0 = Loose`, `1 = Tight`
-- Converts model log probabilities with `exp()` and returns confidence scores
-- Upload size limit and basic image validation
+> **Research prototype only.** This software is not validated for clinical use and must not be used to make patient-care, knot-safety, or treatment decisions. Model confidence is not a measure of clinical safety.
 
-> Research prototype only. Not validated for clinical use. Model confidence is not a measure of clinical safety or certainty.
+## Live architecture
 
-## Project layout
-```
-KnotoriousWeb/
-├── backend/
-│   ├── app/
-│   │   ├── __init__.py
-│   │   └── main.py
-│   ├── requirements.txt
-│   └── models/top_and_side_resnet_full.pth
-├── frontend/
-│   ├── index.html
-│   ├── package.json
-│   ├── vite.config.js
-│   └── src/
-│       ├── main.jsx
-│       ├── App.jsx
-│       └── styles.css
-├── .gitignore
-└── start-local.sh
-```
+- **Frontend:** React 18 + Vite, deployed as a Render static site.
+- **API:** FastAPI + PyTorch, deployed as a Render Python web service.
+- **Model hosting:** Hugging Face model repository mmichels2/knotorious-model; the API downloads the checkpoint at startup if it is not present locally.
+- **Inference:** ResNet-50, Resize(256) → CenterCrop(224) → ImageNet normalization; class 0 = Loose, class 1 = Tight.
 
-## 1. Add your model
-Copy `top_and_side_resnet_full (1).pth` into:
-`backend/models/top_and_side_resnet_full (1).pth`
+## Repository layout
 
-The provided model is expected to be a full serialized torchvision ResNet model, as the original project inspection indicated. The backend loads it with `weights_only=False`. Only use a trusted model file because full-object PyTorch checkpoints can execute code when loaded.
+- backend/app/main.py
+- backend/requirements.txt
+- frontend/index.html and frontend/src/
+- render.yaml
 
-If your model file has a different name, set `KNOTORIOUS_MODEL_PATH` to its path before starting the backend.
+## Deploy on Render
 
-## 2. Requirements
-- Python 3.10 or 3.11 recommended
-- Node.js 20+ recommended
-- For PyTorch, install the CPU build suitable for your OS from https://pytorch.org/get-started/locally/
+The root render.yaml defines both services. In the Render dashboard:
 
-### Backend
-From the project root:
+1. Choose **New → Blueprint** and connect this GitHub repository.
+2. Render reads render.yaml and creates knotorious-api and knotorious-web.
+3. Wait for the API build and first model download to finish. The checkpoint is about 90 MB, so first startup may take a few minutes.
+4. Open https://knotorious-api.onrender.com/health and confirm model_loaded is true.
+5. Open https://knotorious-web.onrender.com.
 
-```bash
+If you rename either Render service or use a custom domain, update VITE_API_BASE_URL and the API's CORS_ORIGINS environment variable to match the actual service URLs, then redeploy both services.
+
+### Model hosting configuration
+
+The API defaults to the public Hugging Face repository and filename configured in render.yaml. If the repository is private, add HF_TOKEN as a secret environment variable in Render. If the checkpoint filename changes, update HF_MODEL_FILENAME. Do not commit access tokens or model secrets to GitHub.
+
+For local development, the API first checks backend/models/top_and_side_resnet_full (1).pth; if it is absent, it downloads the configured Hugging Face file. You can override the location with KNOTORIOUS_MODEL_PATH.
+
+## Run locally (Windows PowerShell)
+
+### 1. Backend
+
+From the repository root:
+
+```powershell
 cd backend
-python -m venv .venv
-# macOS/Linux:
-source .venv/bin/activate
-# Windows PowerShell:
-# .venv\Scripts\Activate.ps1
-
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Install PyTorch and torchvision separately if the requirements install does not provide a compatible build:
-```bash
-pip install torch torchvision
-```
+Check http://127.0.0.1:8000/health and API documentation at http://127.0.0.1:8000/docs.
 
-Start the API:
-```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-Check `http://127.0.0.1:8000/health` and API docs at `http://127.0.0.1:8000/docs`.
+### 2. Frontend
 
-### Frontend
-Open a second terminal from the project root:
-```bash
+Open a second PowerShell terminal from the repository root:
+
+```powershell
 cd frontend
-npm install
-npm run dev -- --host 0.0.0.0
-```
-Open the URL printed by Vite, usually `http://localhost:5173`.
-
-The frontend calls `http://localhost:8000` by default. To change it, create `frontend/.env`:
-```env
-VITE_API_BASE_URL=http://localhost:8000
+npm ci
+npm run dev
 ```
 
-## 3. Test on a phone
-- For a first pass, open the app on the same computer and test with an image upload.
-- A phone cannot use the computer's `localhost` as the API host. For phone testing on the same Wi-Fi, set `VITE_API_BASE_URL` to your computer's LAN IP, for example `http://192.168.1.20:8000`, and start the API with `--host 0.0.0.0`.
-- Camera access requires a secure context: HTTPS when deployed, or localhost on the same device. Mobile browsers generally will not permit camera access to a plain HTTP LAN address. For reliable phone camera testing, deploy frontend/API over HTTPS or use a secure tunnel.
-- Avoid uploading identifiable patient information to a prototype server.
+Open the local URL printed by Vite (normally http://localhost:5173). The frontend defaults to http://localhost:8000; set VITE_API_BASE_URL in frontend/.env.local to override it.
 
-## 4. Deploying
-Deploy the frontend to a static host (for example Vercel or Netlify) and the FastAPI backend to a Python host that supports PyTorch and persistent model files. Set `VITE_API_BASE_URL` to the deployed API URL and configure backend CORS to allow only the frontend origin before public use. The sample CORS policy is permissive for local development; restrict it for deployment.
+### 3. Camera testing
 
-## Troubleshooting
-- **Model not found:** copy the `.pth` file to `backend/models/` or set `KNOTORIOUS_MODEL_PATH`.
-- **Model load fails:** the backend assumes the `.pth` is a trusted, complete serialized model object. If it is a `state_dict`, the loader must be changed to instantiate the exact architecture first.
-- **Wrong predictions:** verify the same image preprocessing and class mapping as training. This app uses shortest-side resize to 256 then center crop 224, matching the specified pipeline.
-- **Camera doesn't start:** grant browser camera permission; use HTTPS or localhost; close other apps using the camera.
-- **CORS errors:** set `CORS_ORIGINS` to the exact frontend origin, comma-separated.
+Camera access requires HTTPS on deployed sites. Browsers allow camera access on localhost during local development. A phone cannot use its own localhost to reach a computer-hosted API; use the deployed HTTPS site for phone testing.
 
-## Security notes
-This is a starter prototype. Before real deployment, restrict CORS, add authentication/rate limits, enforce upload limits, add operational monitoring, and establish privacy/retention policies. Do not use for clinical decisions until appropriately validated.
+## API
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | / | API identity and model status |
+| GET | /health | Health and model-load status |
+| GET | /ready | Returns 200 only when the model is loaded |
+| POST | /predict | Multipart image upload and classification |
+
+The API accepts image uploads up to 12 MB and returns the predicted label, class ID, confidence, and probabilities for both classes.
+
+## Current scope and next steps
+
+The current website supports camera capture, image upload, image review, model inference, and a result screen. It does **not** yet include user accounts, persistent image/history storage, or per-user analytics. Those features require a database/authentication configuration (for example Supabase) and explicit decisions about image retention and privacy. They should be added before collecting any identifiable or patient-related images.
+
+Before any broader release, add authentication and rate limiting, restrict CORS to the production frontend domain, define image-retention/privacy policies, add monitoring, and validate the model prospectively. Do not upload identifiable patient data to this prototype.
