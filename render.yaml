@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: knotorious-api
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: HF_REPO_ID
+        value: mmichels2/knotorious-model
+      - key: HF_MODEL_FILENAME
+        value: top_and_side_resnet_full (1).pth
+      - key: CORS_ORIGINS
+        value: https://knotorious-web.onrender.com
+
+  - type: web
+    name: knotorious-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://knotorious-api.onrender.com
